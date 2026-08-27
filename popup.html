@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: system-ui, sans-serif; width: 320px; padding: 12px; margin: 0; background:#fafbfc;color:#222; }
+    h1 { font-size: 14px; margin: 0 0 10px; color: #1a1a2e; }
+    button {
+      width: 100%; padding: 10px; margin: 6px 0; border: 0; border-radius: 6px;
+      background: #2b2d42; color: #fff; font-size: 13px; cursor: pointer;
+    }
+    button:hover { background: #3a3d63; }
+    button.dry { background: #6c757d; }
+    button.dry:hover { background: #7d868f; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    pre { font-size: 11px; color: #444; white-space: pre-wrap; margin: 8px 0 0;
+          background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #eee;
+          max-height: 280px; overflow: auto; }
+    .tip { font-size: 11px; color: #666; margin-top: 8px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <h1>Epic 周免自动领取</h1>
+  <button id="run">领取本周免费游戏</button>
+  <button id="dry" class="dry">演练模式（只列举）</button>
+  <pre id="status">无状态</pre>
+  <div class="tip">状态存于扩展本地存储。每周一 14:00 自动化任务会打开 <code>store.epicgames.com/.../free-games?autoclaim=1</code> 自动启动领取。</div>
+  <script src="popup.js"></script>
+</body>
+</html>
