@@ -14,3 +14,9 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# 本机自动化运行产物（local/ 脚本的输出，绝不提交）
+local/result.json
+local/wechat_payload.txt
+local/epic_claim.log
+edge_automation_profile/

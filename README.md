@@ -28,7 +28,14 @@ Edge 浏览器扩展（Manifest V3），在主 Edge 真实登录态下自动领�
 ├── background.js    # 后台 service worker（定时与领取逻辑）
 ├── content.js       # 页面注入脚本（领取操作）
 ├── popup.html       # 弹窗界面
-└── popup.js         # 弹窗逻辑
+├── popup.js         # 弹窗逻辑
+└── local/           # 外围自动化脚本（本机专属，见 local/README.md）
+    ├── claim_epic_free_games.py   # Playwright 备用主方案（API+页面双轨）
+    ├── one_time_login.py          # 一次性手动登录初始化
+    ├── read_ext_storage.py        # 直读扩展 LevelDB 还原领取状态
+    ├── run_claim_now.py           # 临时硬编码列表领取（少用）
+    ├── stealth_patch.py           # 指纹伪装公共模块
+    └── requirements.txt
 ```
 
 ## 免责声明
