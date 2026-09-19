@@ -58,6 +58,8 @@ function isVisible(el) {
 }
 
 const OWN_RE = /在库中|已在您的库|已拥有|In Library|In your library|You already own/i;
+// 整页回退匹配只保留强特异短语；"In your library" 等泛化文案可能出现在推荐位，不做整页匹配
+const BODY_OWN_RE = /已在您的库中|You already own this/i;
 function checkOwned() {
   const ctaEls = document.querySelectorAll("button, a, [role='button']");
   for (const el of ctaEls) {
@@ -65,7 +67,7 @@ function checkOwned() {
     if (txt && txt.length < 40 && OWN_RE.test(txt)) return true;
   }
   const body = (document.body && document.body.innerText || "").replace(/\s+/g, " ");
-  return /已在您的库中|You already own this|In your library/i.test(body);
+  return BODY_OWN_RE.test(body);
 }
 
 function checkLoginWall() {
@@ -152,6 +154,12 @@ async function clickGetButton() {
       toast("检测到未登录 Epic，跳过", 3000);
       return { ok: false, reason: "login-required" };
     }
+    // 只在确实找不到领取按钮时才看 coming-soon 文案，
+    // 避免推荐位/相关促销的 "Coming Soon" 把可领取页面误判成未开领
+    if (checkComingSoon()) {
+      toast("还未到免费时间，跳过", 2000);
+      return { ok: false, reason: "coming-soon" };
+    }
     toast("未找到「免费获取」按钮，已跳过", 2500);
     return { ok: false, reason: "no-button" };
   }
@@ -213,14 +221,12 @@ async function claimCurrentPage() {
     if ((document.body && document.body.innerText || "").length > 200) break;
     await sleep(300);
   }
-  if (checkComingSoon()) {
-    toast("还未到免费时间，跳过", 2000);
-    return { ok: false, reason: "coming-soon" };
-  }
   if (checkOwned()) {
     toast("已在库中，跳过", 2000);
     return { ok: true, alreadyOwned: true };
   }
+  // 注意：不再提前用整页 coming-soon 文案拦截，改由 clickGetButton 在
+  // 找不到领取按钮时再判定，避免推荐位文案误判
   return await clickGetButton();
 }
 

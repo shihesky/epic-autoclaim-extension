@@ -54,6 +54,7 @@ function pageMatches(url, expectUrl) {
 async function ensureAlarm() {
   const has = await chrome.alarms.get(ALARM_NAME);
   if (!has) {
+    // periodInMinutes: 0.5 依赖 Chromium 120+（旧版会钳到 1 分钟，仅影响续跑频率，不影响正确性）
     chrome.alarms.create(ALARM_NAME, { periodInMinutes: 0.5 }); // 30s，Chrome 最小周期
   }
 }
@@ -351,7 +352,10 @@ chrome.runtime.onInstalled.addListener(() => {
 // 定时任务打开 free-games?autoclaim=1 → 页面加载完成即触发
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.frameId != null && info.frameId !== 0) return; // 只认主 frame
-  if (!tab || !tab.url || !/autoclaim=1/.test(tab.url)) return;
+  if (!tab || !tab.url) return;
+  // 只认 Epic 商店域的页面：任何其他网站 URL 里混入 autoclaim=1 都不得触发真实领取
+  if (!/^https:\/\/store\.epicgames\.com\//.test(tab.url)) return;
+  if (!/autoclaim=1/.test(tab.url)) return;
   if (info.status !== "complete") return;
   startRun({ dryRun: false, tabId }).catch((e) =>
     console.error("[epic-autoclaim] startRun:", e)

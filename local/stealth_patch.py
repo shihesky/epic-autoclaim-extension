@@ -7,7 +7,10 @@
 
 优先使用 playwright-stealth 2.x 的完整指纹方案（navigator.webdriver、
 chrome.runtime、permissions、plugins、webgl vendor 等全套伪装）；
-若其初始化失败，退回到手工注入最关键的几条 navigator 遮蔽脚本。
+若其初始化失败，退回到手工注入最关键的 navigator 遮蔽脚本。
+注意：手工兑底刻意不伪装 WebGL GPU / plugins 等硬件指纹——
+伪造的硬件信息若与真实硬件矛盾（如核显机器声称 RTX 3060），
+反而会提高风控得分；需要完整指纹请安装 playwright-stealth。
 """
 
 import logging
@@ -22,19 +25,12 @@ try:
 except Exception as _e:  # noqa: BLE001
     logger.warning("playwright-stealth 不可用，退回手工指纹注入：%s", _e)
 
-# 手工兜底脚本：遮蔽最常见的自动化特征
+# 手工兜底脚本：只遮蔽与硬件无关的自动化特征；
+# 硬件相关伪装（WebGL GPU 型号、plugins 假对象）与真机矛盾时反而更可疑，已移除
 _FALLBACK_JS = """
 Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
 window.chrome = window.chrome || { runtime: {} };
 Object.defineProperty(navigator, 'languages', {get: () => ['zh-CN', 'zh', 'en-US', 'en']});
-Object.defineProperty(navigator, 'plugins', {get: () => [1, 2, 3, 4, 5]});
-Object.defineProperty(navigator, 'permissions', {get: () => ({ query: () => Promise.resolve({ state: 'granted' }) }) });
-const getParameter = WebGLRenderingContext.prototype.getParameter;
-WebGLRenderingContext.prototype.getParameter = function (p) {
-    if (p === 37445) return 'Google Inc. (NVIDIA)';
-    if (p === 37446) return 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0)';
-    return getParameter.call(this, p);
-};
 """
 
 

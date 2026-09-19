@@ -1,11 +1,21 @@
-"""Decode final state of epic-autoclaim extension from Edge LevelDB log."""
+"""Decode final state of epic-autoclaim extension from Edge LevelDB log.
+
+局限：
+- 只读 *.log；LevelDB compaction 后数据可能已迁入 *.ldb，此时读不全（定期重跑无妨，
+  每次领取后 .log 都是最新写入）。
+- 扩展 ID 为硬编码：unpacked 扩展 ID 由加载路径决定，若移动项目目录需同步更新。
+"""
 import os, json, glob, re
 
 BASE = r"C:/Users/xiaomi/AppData/Local/Microsoft/Edge/User Data/Default/Local Extension Settings/okdpkplblaofgbffimmijaholjppdkec"
 
 def main():
     files = sorted(glob.glob(os.path.join(BASE, "*.log")))
-    blob = b"".join(open(p, "rb").read() for p in files)
+    chunks = []
+    for p in files:
+        with open(p, "rb") as f:
+            chunks.append(f.read())
+    blob = b"".join(chunks)
     # Decode the whole blob as utf-8 (lossy), then pull out all { ... } JSON-ish blobs after `epicAutoclaim`
     text = blob.decode("utf-8", errors="replace")
     parts = []

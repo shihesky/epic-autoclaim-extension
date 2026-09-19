@@ -17,7 +17,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
 
 from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
@@ -75,17 +75,19 @@ def find_edge() -> str:
 
 
 def close_edge_automation_if_running():
-    """只关掉在专用 profile 下启动的 Edge，避免影响用户主 Edge。"""
+    """只关掉在专用 profile 下启动的 Edge，避免影响用户主 Edge。
+    说明：wmic 在 Windows 11 24H2+ 已被移除，taskkill 窗口标题过滤不可靠，
+    改用 PowerShell CIM 按 CommandLine 过滤（无需管理员权限）。
+    """
     try:
-        subprocess.run(
-            ["taskkill", "/F", "/IM", "msedge.exe", "/FI", "WINDOWTITLE eq Epic Automation*"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        ps_cmd = (
+            "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | "
+            "Where-Object { $_.CommandLine -like '*edge_automation_profile*' } | "
+            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
         )
-        # 兜底：用 user-data-dir 标识的 msedge.exe 一并结束
-        data_dir = str(EDGE_USER_DATA).replace("\\", "\\\\")
         subprocess.run(
-            f'wmic process where "Name=\'msedge.exe\' and CommandLine like \'%{data_dir}%\'" delete /F',
-            capture_output=True, text=True, encoding="utf-8", errors="replace", shell=True,
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_cmd],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
         time.sleep(1)
     except Exception as e:  # noqa: BLE001
@@ -148,6 +150,8 @@ def fetch_free_games() -> list[dict]:
         for grp in promo_groups:
             for off in grp.get("promotionalOffers", []):
                 start_ms = _parse_epic_date(off.get("startDate"))
+                if start_ms <= 0:
+                    continue  # startDate 缺失/无法解析视为不可信，直接跳过
                 end_ms = _parse_epic_date(off.get("endDate")) or float("inf")
                 if start_ms <= now_ms <= end_ms:
                     active = True
@@ -283,8 +287,20 @@ def _is_visible(el) -> bool:
         return False
 
 
+def check_coming_soon(page) -> bool:
+    """仅在确认页面没有领取按钮后调用，避免推荐位文案误判。"""
+    try:
+        body = page.locator("body").inner_text(timeout=3_000)
+        return bool(re.search(r"即将推出|Coming Soon", body, re.I))
+    except Exception:
+        return False
+
+
 def check_owned(page) -> bool:
-    """检查页面是否显示"已在库中"。"""
+    """检查页面是否显示“已在库中”。
+    仅在找不到领取按钮后作为兜底判定（已拥有页面的按钮文本是“在库中”，
+    不会命中 GET_PATTERNS）。
+    """
     try:
         body = page.locator("body").inner_text(timeout=5_000)
         if re.search(OWNED_PATTERNS, body, re.I):
@@ -405,20 +421,20 @@ def _claim_single(page, game_url: str, title: str):
             pass
         page.wait_for_timeout(300)
 
-    # 已被领取过
-    if check_owned(page):
-        logger.info("[%s] 已在库中，跳过", title)
-        return "owned"
-
     # 找「免费获取」按钮（最多等 15s）
-    # 不做登录墙提前拦截——即使未登录，商店也会显示"免费获取"按钮，
+    # 不做登录墙提前拦截——即使未登录，商店也会显示“免费获取”按钮，
     # 点击后可能触发登录流程，而账户 session 有效时 SSO 会自动跳转回来。
+    # owned/coming-soon 判定延后到找不到按钮时再做，避免推荐位文案误判。
     btn = None
     deadline = time.time() + 15
     while time.time() < deadline:
         btn = find_get_button(page)
         if btn:
             break
+        # 已拥有页面会显示“在库中”按钮而非领取按钮，提前判定避免白等 15s
+        if check_owned(page):
+            logger.info("[%s] 已在库中，跳过", title)
+            return "owned"
         # 如果 URL 跳到了 login，说明被重定向了
         if "/login" in page.url:
             # 等待 SSO 自动跳回（最多 20s）
@@ -438,6 +454,13 @@ def _claim_single(page, game_url: str, title: str):
     if not btn:
         if check_login_wall(page):
             return "login-required"
+        # 没有领取按钮时才判定已拥有/未开领，避免推荐位文案误判
+        if check_owned(page):
+            logger.info("[%s] 已在库中，跳过", title)
+            return "owned"
+        if check_coming_soon(page):
+            logger.info("[%s] 尚未开领（coming soon），跳过", title)
+            return "coming-soon"
         logger.warning("[%s] 未找到免费获取按钮", title)
         return False
 
@@ -646,7 +669,7 @@ def claim_free_games(dry_run: bool = False) -> dict:
                 if result is True:
                     summary["claimed"].append(title)
                     logger.info("[%s] 领取成功", title)
-                elif result == "owned":
+                elif result in ("owned", "coming-soon"):
                     summary["skipped"].append(title)
                 elif result == "login-required":
                     summary["errors"].append(f"{title}: 需要登录（重试后仍失败）")
@@ -712,9 +735,9 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="只列举，不真正点击")
     parser.add_argument(
         "--wechat",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=True,
-        help="完成后推送结果（默认开启）",
+        help="完成后推送结果（默认开启，--no-wechat 关闭）",
     )
     args = parser.parse_args()
 
@@ -770,10 +793,12 @@ def _push_wechat(summary: dict):
     push_key = os.environ.get("WECHAT_PUSH_KEY")
     if push_key:
         try:
+            # Server酱 .send 接口要求 application/x-www-form-urlencoded 表单，
+            # 发 JSON body 会被静默拒绝
+            data = urlencode({"title": "Epic 周免", "desp": text}).encode("utf-8")
             req = urllib.request.Request(
                 "https://sct.ftqq.com/" + push_key + ".send",
-                data=json.dumps({"title": "Epic 周免", "desp": text}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
+                data=data,
                 method="POST",
             )
             urllib.request.urlopen(req, timeout=10)
