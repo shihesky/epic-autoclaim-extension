@@ -48,6 +48,10 @@ FREE_GAMES_API = (
     "?locale=zh-CN&country=CN&allowCountries=CN"
 )
 
+# effkit：本地效率工具（ObservationPack / Evidence-Preserving Reducer / ActionFusion）
+# 只用于把长日志压成可校验的短摘要，任何异常都不影响领取主流程。
+EFFKIT_DIR = Path(r"C:\Users\xiaomi\Tools\agent-efficiency")
+
 # ---------------------------------------------------------------------------
 # 日志
 # ---------------------------------------------------------------------------
@@ -768,6 +772,36 @@ def main():
     return summary
 
 
+def log_digest(max_quotes: int = 8) -> str:
+    """把本次运行的长日志压成短凭证摘要（每条引用可回溯原文校验）。
+
+    护栏：effkit 缺失、日志不存在、压缩失败或校验不通过 → 一律返回空串，
+    主流程与推送内容不受影响。
+    """
+    try:
+        if str(EFFKIT_DIR) not in sys.path:
+            sys.path.insert(0, str(EFFKIT_DIR))
+        import effkit
+
+        receipt = effkit.reduce_file(LOG_FILE, max_quotes=max_quotes, verify=True)
+        if not receipt.get("verified", False):
+            logger.warning("日志摘要校验未通过，放弃附加摘要")
+            return ""
+        body = "\n".join(
+            f"· {q['text'][:110]}"
+            for q in receipt["quotes"]
+            if q["level"] in ("error", "key")
+        )
+        return (
+            f"\n\n[日志摘要] {receipt['total_lines']} 行 → "
+            f"{receipt['kept_lines']} 行（错误 {receipt['counts']['error']}）\n"
+            + (body or "  无关键行")
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.debug("日志摘要不可用（忽略）：%s", e)
+        return ""
+
+
 def _push_wechat(summary: dict):
     """
     通过 Windows 任务计划调用 WeChatWork / 微信的推送机制。
@@ -783,6 +817,7 @@ def _push_wechat(summary: dict):
             if summary["failed"]
             else ""
         )
+        + log_digest()
     )
 
     payload_file = WORKSPACE / "wechat_payload.txt"

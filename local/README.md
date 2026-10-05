@@ -54,3 +54,17 @@ python local/claim_epic_free_games.py             # 正式领取 + 微信推送
 ## 运行产物（不入库）
 
 `result.json`、`wechat_payload.txt`、`epic_claim.log`、`edge_automation_profile/`（含登录态 Cookie，**绝不提交**）。
+
+## effkit：日志摘要（Evidence-Preserving Reducer）
+
+`local/effkit.py` 是从 NVIDIA [SoL-Pi](https://github.com/NVlabs/SoL-Pi) 抽出的三个效率机制的独立实现
+（ObservationPack / Evidence-Preserving Reducer / ActionFusion），仅依赖标准库。
+
+本机安装位置：`C:/Users/xiaomi/Tools/agent-efficiency/effkit.py`，命令行 `eff`（`C:/Users/xiaomi/bin` 已在 PATH）。
+完整用法见该目录的 README.md。
+
+`claim_epic_free_games.py` 里的接入点：
+
+- 新增 `log_digest()`：把 `epic_claim.log` 压成短凭证（行号可回溯、逐字校验），附加到微信推送末尾
+- 护栏：effkit 缺失 / 日志不存在 / 压缩失败 / 校验不通过 → 返回空串，领取主流程不受影响
+- 实测：374 行日志 → 8 行引用（约 600 字），校验 `verified: true`
